@@ -1,6 +1,7 @@
 import { DynamicTheme } from "@/components/dynamic-theme";
 import { SetRegisterPasswordForm } from "@/components/set-register-password-form";
 import { Translated } from "@/components/translated";
+import { registrationAllowedForRequest } from "@/lib/registration-gate";
 import { getServiceConfig } from "@/lib/service-url";
 import {
   getBrandingSettings,
@@ -34,7 +35,12 @@ export default async function Page(props: { searchParams: Promise<Record<string 
 
   const branding = await getBrandingSettings({ serviceConfig, organization });
 
-  const loginSettings = await getLoginSettings({ serviceConfig, organization });
+  const policyLoginSettings = await getLoginSettings({ serviceConfig, organization });
+  // EIM: registration only for sign-ins started by an app in REGISTER_CLIENT_IDS (the customer portal).
+  const loginSettings =
+    policyLoginSettings && !(await registrationAllowedForRequest({ serviceConfig, requestId }))
+      ? { ...policyLoginSettings, allowRegister: false }
+      : policyLoginSettings;
 
   return missingData ? (
     <DynamicTheme branding={branding}>

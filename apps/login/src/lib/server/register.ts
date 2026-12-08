@@ -11,6 +11,7 @@ import { cookies, headers } from "next/headers";
 import { completeFlowOrGetUrl } from "../client";
 import { getOrSetFingerprintId } from "../fingerprint";
 import { createLogger } from "../logger";
+import { registrationAllowedForRequest } from "../registration-gate";
 import { getServiceConfig } from "../service-url";
 import { checkEmailVerification, checkMFAFactors } from "../verify-helper";
 
@@ -72,7 +73,8 @@ export async function registerUser(
     return { error: t("errors.couldNotGetLoginSettings") };
   }
 
-  if (!loginSettings.allowRegister) {
+  // EIM: also refused unless the sign-in was started by an app in REGISTER_CLIENT_IDS.
+  if (!loginSettings.allowRegister || !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))) {
     return { error: t("errors.registerNotAllowed") };
   }
 
@@ -223,7 +225,8 @@ export async function registerUserAndLinkToIDP(
     return { error: t("errors.couldNotGetLoginSettings") };
   }
 
-  if (!loginSettings.allowRegister) {
+  // EIM: also refused unless the sign-in was started by an app in REGISTER_CLIENT_IDS.
+  if (!loginSettings.allowRegister || !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))) {
     return { error: t("errors.registerNotAllowed") };
   }
 

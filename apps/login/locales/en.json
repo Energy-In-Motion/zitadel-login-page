@@ -1,7 +1,7 @@
 {
   "common": {
     "back": "Back",
-    "title": "Login with Zitadel"
+    "title": "Sign in to EIM"
   },
   "accounts": {
     "title": "Accounts",
@@ -323,8 +323,8 @@
       "title": "Missing data",
       "description": "Provide email, first and last name to register."
     },
-    "title": "Register",
-    "description": "Create your Zitadel account.",
+    "title": "Create your EIM account",
+    "description": "Sign up to charge your vehicle at EIM chargers, keep track of your wallet and see your sessions.",
     "noMethodAvailableWarning": "No authentication method available. Please contact your administrator.",
     "selectMethod": "Select the method you would like to authenticate",
     "agreeTo": "To register you must agree to the terms and conditions",
@@ -452,7 +452,7 @@
     "request": {
       "title": "{appName} would like to connect",
       "description": "{appName} will have access to:",
-      "disclaimer": "By clicking Allow, you allow {appName} and Zitadel to use your information in accordance with their respective terms of service and privacy policies. You can revoke this access at any time.",
+      "disclaimer": "By clicking Allow, you allow {appName} and EIM to use your information in accordance with their respective terms of service and privacy policies. You can revoke this access at any time.",
       "submit": "Allow",
       "deny": "Deny"
     },

@@ -24,6 +24,7 @@ import {
   SearchUsersCommand,
   startIdentityProviderFlow,
 } from "../zitadel";
+import { registrationAllowedForRequest } from "../registration-gate";
 import { createSessionAndUpdateCookie } from "./cookie";
 import { getPublicHost } from "./host";
 import { trySendVerification } from "./verify";
@@ -616,7 +617,12 @@ export async function sendLoginname(command: SendLoginnameCommand) {
     }
   }
 
-  if (effectiveLoginSettings?.allowRegister && effectiveLoginSettings?.allowLocalAuthentication) {
+  if (
+    effectiveLoginSettings?.allowRegister &&
+    effectiveLoginSettings?.allowLocalAuthentication &&
+    // EIM: only sign-ins started by an app in REGISTER_CLIENT_IDS (the customer portal) may register
+    (await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))
+  ) {
     logger.debug("register and password both allowed");
     // do not register user if ignoreUnknownUsernames is set
     if (discoveredOrganization && !effectiveLoginSettings?.ignoreUnknownUsernames) {
