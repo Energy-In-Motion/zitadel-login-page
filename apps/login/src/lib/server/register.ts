@@ -74,7 +74,10 @@ export async function registerUser(
   }
 
   // EIM: also refused unless the sign-in was started by an app in REGISTER_CLIENT_IDS.
-  if (!loginSettings.allowRegister || !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))) {
+  if (
+    !loginSettings.allowRegister ||
+    !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))
+  ) {
     return { error: t("errors.registerNotAllowed") };
   }
 
@@ -226,7 +229,10 @@ export async function registerUserAndLinkToIDP(
   }
 
   // EIM: also refused unless the sign-in was started by an app in REGISTER_CLIENT_IDS.
-  if (!loginSettings.allowRegister || !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))) {
+  if (
+    !loginSettings.allowRegister ||
+    !(await registrationAllowedForRequest({ serviceConfig, requestId: command.requestId }))
+  ) {
     return { error: t("errors.registerNotAllowed") };
   }
 

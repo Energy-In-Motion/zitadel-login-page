@@ -52,7 +52,8 @@ export default async function Page(props: { searchParams: Promise<Record<string 
   const branding = await getBrandingSettings({ serviceConfig, organization: organization ?? defaultOrganization });
 
   // EIM: Register shows only on sign-ins started by an app in REGISTER_CLIENT_IDS (the customer portal).
-  const registrationAllowed = !!loginSettings?.allowRegister && (await registrationAllowedForRequest({ serviceConfig, requestId }));
+  const registrationAllowed =
+    !!loginSettings?.allowRegister && (await registrationAllowedForRequest({ serviceConfig, requestId }));
 
   return (
     <DynamicTheme branding={branding}>

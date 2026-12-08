@@ -43,6 +43,11 @@ vi.mock("./host", () => ({
   getPublicHost: vi.fn(),
 }));
 
+// EIM: registration is gated per app; open by default here, closed in its own test
+vi.mock("../registration-gate", () => ({
+  registrationAllowedForRequest: vi.fn(),
+}));
+
 vi.mock("./verify", () => ({
   trySendVerification: vi.fn(() => Promise.resolve(false)),
 }));
@@ -89,6 +94,8 @@ describe("sendLoginname", () => {
     const { createSessionAndUpdateCookie } = await import("./cookie");
     const { getInstanceHost, getPublicHost } = await import("./host");
     const { idpTypeToSlug } = await import("../idp");
+    const { registrationAllowedForRequest } = await import("../registration-gate");
+    vi.mocked(registrationAllowedForRequest).mockResolvedValue(true);
 
     // Setup mocks
     mockHeaders = vi.mocked(headers);
@@ -1001,6 +1008,27 @@ describe("sendLoginname", () => {
 
       // Should return error since multiple orgs match
       expect(result).toEqual({ error: "errors.userNotFound" });
+    });
+
+    test("EIM: should not redirect to register when the sign-in comes from an app not allowed to register", async () => {
+      const { registrationAllowedForRequest } = await import("../registration-gate");
+      vi.mocked(registrationAllowedForRequest).mockResolvedValue(false);
+      mockGetLoginSettings.mockResolvedValue({
+        allowRegister: true,
+        allowLocalAuthentication: true,
+        ignoreUnknownUsernames: false,
+      });
+
+      const result = await sendLoginname({
+        loginName: "user@example.com",
+        organization: "123456",
+        requestId: "oidc_staff-dashboard",
+      });
+
+      expect(result?.redirect ?? "").not.toMatch(/^\/register\?/);
+      expect(registrationAllowedForRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ requestId: "oidc_staff-dashboard" }),
+      );
     });
 
     test("should use provided organization instead of discovering when org context exists", async () => {

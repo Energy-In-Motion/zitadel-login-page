@@ -12,6 +12,7 @@ import { idpTypeToIdentityProviderType, idpTypeToSlug } from "../idp";
 import { PasskeysType } from "@zitadel/proto/zitadel/settings/v2/login_settings_pb";
 import { IDPLink } from "@zitadel/proto/zitadel/user/v2/idp_pb";
 import { UserState } from "@zitadel/proto/zitadel/user/v2/user_pb";
+import { registrationAllowedForRequest } from "../registration-gate";
 import { getServiceConfig } from "../service-url";
 import {
   getActiveIdentityProviders,
@@ -24,7 +25,6 @@ import {
   SearchUsersCommand,
   startIdentityProviderFlow,
 } from "../zitadel";
-import { registrationAllowedForRequest } from "../registration-gate";
 import { createSessionAndUpdateCookie } from "./cookie";
 import { getPublicHost } from "./host";
 import { trySendVerification } from "./verify";
