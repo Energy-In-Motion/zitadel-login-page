@@ -1,16 +1,32 @@
 "use server";
 
+import { isClassifiedError } from "@/lib/grpc/interceptors/error-classification";
 import { createSessionAndUpdateCookie, createSessionForIdpAndUpdateCookie } from "@/lib/server/cookie";
-import { addHumanUser, addIDPLink, getLoginSettings, getUserByID, listAuthenticationMethodTypes } from "@/lib/zitadel";
-import { Code, ConnectError, Duration, create } from "@zitadel/client";
+import {
+  addHumanUser,
+  addIDPLink,
+  countUserAuthorizations,
+  findUserByRegistrationEmail,
+  getDefaultOrg,
+  getLoginSettings,
+  getUserByID,
+  listAuthenticationMethodTypes,
+  listIDPLinks,
+  ServiceConfig,
+  setUserPassword,
+  updateHuman,
+} from "@/lib/zitadel";
+import { Code, ConnectError, create, Duration } from "@zitadel/client";
 import { Factors } from "@zitadel/proto/zitadel/session/v2/session_pb";
 import { Checks, ChecksJson, ChecksSchema } from "@zitadel/proto/zitadel/session/v2/session_service_pb";
+import { UpdateHumanUserRequestSchema } from "@zitadel/proto/zitadel/user/v2/user_service_pb";
 import crypto from "crypto";
 import { getTranslations } from "next-intl/server";
 import { cookies, headers } from "next/headers";
 import { completeFlowOrGetUrl } from "../client";
 import { getOrSetFingerprintId } from "../fingerprint";
 import { createLogger } from "../logger";
+import { decideRegistrationResume } from "../register-resume";
 import { registrationAllowedForRequest } from "../registration-gate";
 import { getServiceConfig } from "../service-url";
 import { checkEmailVerification, checkMFAFactors } from "../verify-helper";
@@ -44,6 +60,90 @@ async function createSessionWithRetry(command: { checks: Checks; requestId: stri
     }
   }
   throw lastError;
+}
+
+function isAlreadyExists(error: unknown): boolean {
+  return (error instanceof ConnectError || isClassifiedError(error)) && error.code === Code.AlreadyExists;
+}
+
+/**
+ * EIM: the registration collided with an existing user. Find it by the e-mail (registration
+ * uses it as the username) and, only when decideRegistrationResume allows it (active human,
+ * e-mail not verified, no authentication method of any kind, no IdP link, no project
+ * authorization), continue with it: set the
+ * chosen password, or leave it credential-free for the passkey step. Anything else keeps the
+ * refusal ("exists"). E-mail verification still applies afterwards, as for a new user.
+ */
+async function resumeAbandonedRegistration(
+  serviceConfig: ServiceConfig,
+  command: RegisterUserCommand,
+): Promise<{ userId: string } | { error: "exists" | "failed" }> {
+  try {
+    const organizationId = command.organization || (await getDefaultOrg({ serviceConfig }))?.id;
+    if (!organizationId) {
+      return { error: "exists" };
+    }
+
+    const found = await findUserByRegistrationEmail({ serviceConfig, email: command.email, organizationId });
+    if (found.result.length !== 1) {
+      logger.info("Registration collided; no single user found by e-mail in the organization", {
+        count: found.result.length,
+      });
+      return { error: "exists" };
+    }
+
+    const user = found.result[0];
+    const [methods, idpLinks, authorizationCount] = await Promise.all([
+      listAuthenticationMethodTypes({ serviceConfig, userId: user.userId }),
+      listIDPLinks({ serviceConfig, userId: user.userId }),
+      countUserAuthorizations({ serviceConfig, userId: user.userId }),
+    ]);
+
+    const decision = decideRegistrationResume({
+      user,
+      email: command.email,
+      authMethodTypes: methods.authMethodTypes,
+      idpLinkCount: idpLinks.result.length,
+      authorizationCount,
+    });
+
+    if (!decision.resume) {
+      logger.info("Registration collided with an existing user; not resumable", {
+        userId: user.userId,
+        reason: decision.reason,
+      });
+      return { error: "exists" };
+    }
+
+    logger.info("Resuming an abandoned registration", { userId: user.userId, withPassword: !!command.password });
+
+    if (command.password) {
+      const setResult = await setUserPassword({ serviceConfig, userId: user.userId, password: command.password });
+      if (setResult && "error" in setResult) {
+        logger.error("Could not set the password on the resumed registration", { error: setResult.error });
+        return { error: "failed" };
+      }
+    }
+
+    // What a fresh registration would store: the name as typed this time.
+    const human = user.type.case === "human" ? user.type.value : undefined;
+    if (human && (human.profile?.givenName !== command.firstName || human.profile?.familyName !== command.lastName)) {
+      await updateHuman({
+        serviceConfig,
+        request: create(UpdateHumanUserRequestSchema, {
+          userId: user.userId,
+          profile: { givenName: command.firstName, familyName: command.lastName },
+        }),
+      }).catch((error) => {
+        logger.warn("Could not update the name on the resumed registration", { error });
+      });
+    }
+
+    return { userId: user.userId };
+  } catch (error) {
+    logger.error("Failed to resume the registration", { error });
+    return { error: "failed" };
+  }
 }
 
 type RegisterUserCommand = {
@@ -85,6 +185,7 @@ export async function registerUser(
     return { error: t("errors.localAuthenticationNotAllowed") };
   }
 
+  let addError: unknown;
   const addResponse = await addHumanUser({
     serviceConfig,
     email: command.email,
@@ -93,16 +194,30 @@ export async function registerUser(
     password: command.password ? command.password : undefined,
     organization: command.organization,
   }).catch((error) => {
-    logger.error("Failed to create user", { error });
+    addError = error;
     return null;
   });
 
-  if (!addResponse) {
+  let userId: string;
+  if (addResponse) {
+    userId = addResponse.userId;
+  } else if (isAlreadyExists(addError)) {
+    // EIM: an earlier attempt may have created the user and stopped before any credential
+    // was set (back, refresh, abandoned). Continue with that user when nobody can use it yet.
+    const resumed = await resumeAbandonedRegistration(serviceConfig, command);
+    if ("error" in resumed) {
+      return {
+        error: resumed.error === "exists" ? t("errors.userAlreadyExists") : t("errors.couldNotCreateUser"),
+      };
+    }
+    userId = resumed.userId;
+  } else {
+    logger.error("Failed to create user", { error: addError });
     return { error: t("errors.couldNotCreateUser") };
   }
 
   let checkPayload: any = {
-    user: { search: { case: "userId", value: addResponse.userId } },
+    user: { search: { case: "userId", value: userId } },
   };
 
   if (command.password) {

@@ -715,6 +715,32 @@ export async function listUsers({ serviceConfig, loginName, userName, phone, ema
   return userService.listUsers({ query: userLookupQuery, queries });
 }
 
+/**
+ * EIM: find the user a registration collided with. Registration sets username = e-mail,
+ * so the username is matched case-insensitively within the organization.
+ */
+export async function findUserByRegistrationEmail({
+  serviceConfig,
+  email,
+  organizationId,
+}: WithServiceConfig<{ email: string; organizationId: string }>) {
+  const queries: SearchQuery[] = [
+    create(SearchQuerySchema, {
+      query: {
+        case: "userNameQuery",
+        value: { userName: email, method: TextQueryMethod.EQUALS_IGNORE_CASE },
+      },
+    }),
+    create(SearchQuerySchema, {
+      query: { case: "organizationIdQuery", value: { organizationId } },
+    }),
+  ];
+
+  const userService: Client<typeof UserService> = await createServiceForHost(UserService, serviceConfig);
+
+  return userService.listUsers({ query: userLookupQuery, queries });
+}
+
 export type SearchUsersCommand = WithServiceConfig<{
   searchValue: string;
   loginSettings: LoginSettings;
@@ -1407,6 +1433,26 @@ function buildZitadelHeaders(token: string, serviceConfig: ServiceConfig): Recor
   return h;
 }
 
+
+/**
+ * EIM: number of project authorizations on a user. Unlike listUserAuthorizations it throws when
+ * Zitadel does not answer, so a caller deciding on safety fails closed.
+ */
+export async function countUserAuthorizations({ serviceConfig, userId }: WithServiceConfig<{ userId: string }>) {
+  const token = await getServiceToken();
+
+  const res = await fetch(`${serviceConfig.baseUrl}/zitadel.authorization.v2.AuthorizationService/ListAuthorizations`, {
+    method: "POST",
+    headers: buildZitadelHeaders(token, serviceConfig),
+    body: JSON.stringify({ filters: [{ inUserIds: { ids: [userId] } }] }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`ListAuthorizations answered ${res.status}`);
+  }
+  const body = (await res.json()) as { authorizations?: unknown[] };
+  return body.authorizations?.length ?? 0;
+}
 
 export async function listUserAuthorizations({
   serviceConfig,
