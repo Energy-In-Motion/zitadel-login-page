@@ -715,6 +715,32 @@ export async function listUsers({ serviceConfig, loginName, userName, phone, ema
   return userService.listUsers({ query: userLookupQuery, queries });
 }
 
+/**
+ * EIM: find the user a registration collided with. Registration sets username = e-mail,
+ * so the username is matched case-insensitively within the organization.
+ */
+export async function findUserByRegistrationEmail({
+  serviceConfig,
+  email,
+  organizationId,
+}: WithServiceConfig<{ email: string; organizationId: string }>) {
+  const queries: SearchQuery[] = [
+    create(SearchQuerySchema, {
+      query: {
+        case: "userNameQuery",
+        value: { userName: email, method: TextQueryMethod.EQUALS_IGNORE_CASE },
+      },
+    }),
+    create(SearchQuerySchema, {
+      query: { case: "organizationIdQuery", value: { organizationId } },
+    }),
+  ];
+
+  const userService: Client<typeof UserService> = await createServiceForHost(UserService, serviceConfig);
+
+  return userService.listUsers({ query: userLookupQuery, queries });
+}
+
 export type SearchUsersCommand = WithServiceConfig<{
   searchValue: string;
   loginSettings: LoginSettings;
