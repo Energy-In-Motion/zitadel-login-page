@@ -5,6 +5,7 @@ import { createSessionAndUpdateCookie, createSessionForIdpAndUpdateCookie } from
 import {
   addHumanUser,
   addIDPLink,
+  countUserAuthorizations,
   findUserByRegistrationEmail,
   getDefaultOrg,
   getLoginSettings,
@@ -67,8 +68,9 @@ function isAlreadyExists(error: unknown): boolean {
 
 /**
  * EIM: the registration collided with an existing user. Find it by the e-mail (registration
- * uses it as the username) and, only when decideRegistrationResume allows it (human,
- * e-mail not verified, no authentication method of any kind), continue with it: set the
+ * uses it as the username) and, only when decideRegistrationResume allows it (active human,
+ * e-mail not verified, no authentication method of any kind, no IdP link, no project
+ * authorization), continue with it: set the
  * chosen password, or leave it credential-free for the passkey step. Anything else keeps the
  * refusal ("exists"). E-mail verification still applies afterwards, as for a new user.
  */
@@ -91,9 +93,10 @@ async function resumeAbandonedRegistration(
     }
 
     const user = found.result[0];
-    const [methods, idpLinks] = await Promise.all([
+    const [methods, idpLinks, authorizationCount] = await Promise.all([
       listAuthenticationMethodTypes({ serviceConfig, userId: user.userId }),
       listIDPLinks({ serviceConfig, userId: user.userId }),
+      countUserAuthorizations({ serviceConfig, userId: user.userId }),
     ]);
 
     const decision = decideRegistrationResume({
@@ -101,6 +104,7 @@ async function resumeAbandonedRegistration(
       email: command.email,
       authMethodTypes: methods.authMethodTypes,
       idpLinkCount: idpLinks.result.length,
+      authorizationCount,
     });
 
     if (!decision.resume) {

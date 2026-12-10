@@ -1434,6 +1434,26 @@ function buildZitadelHeaders(token: string, serviceConfig: ServiceConfig): Recor
 }
 
 
+/**
+ * EIM: number of project authorizations on a user. Unlike listUserAuthorizations it throws when
+ * Zitadel does not answer, so a caller deciding on safety fails closed.
+ */
+export async function countUserAuthorizations({ serviceConfig, userId }: WithServiceConfig<{ userId: string }>) {
+  const token = await getServiceToken();
+
+  const res = await fetch(`${serviceConfig.baseUrl}/zitadel.authorization.v2.AuthorizationService/ListAuthorizations`, {
+    method: "POST",
+    headers: buildZitadelHeaders(token, serviceConfig),
+    body: JSON.stringify({ filters: [{ inUserIds: { ids: [userId] } }] }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`ListAuthorizations answered ${res.status}`);
+  }
+  const body = (await res.json()) as { authorizations?: unknown[] };
+  return body.authorizations?.length ?? 0;
+}
+
 export async function listUserAuthorizations({
   serviceConfig,
   userId,

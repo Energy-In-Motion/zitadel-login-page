@@ -20,15 +20,11 @@ function human({
   });
 }
 
-const base = { email: "driver@example.com", authMethodTypes: [], idpLinkCount: 0 };
+const base = { email: "driver@example.com", authMethodTypes: [], idpLinkCount: 0, authorizationCount: 0 };
 
 describe("decideRegistrationResume", () => {
   test("resumes an unverified human with no authentication method", () => {
     expect(decideRegistrationResume({ ...base, user: human() })).toEqual({ resume: true });
-  });
-
-  test("resumes a user in the initial state", () => {
-    expect(decideRegistrationResume({ ...base, user: human({ state: UserState.INITIAL }) })).toEqual({ resume: true });
   });
 
   test("matches the e-mail case-insensitively", () => {
@@ -55,7 +51,7 @@ describe("decideRegistrationResume", () => {
     expect(decideRegistrationResume({ ...base, user: machine })).toMatchObject({ resume: false, reason: "not_human" });
   });
 
-  test.each([UserState.LOCKED, UserState.INACTIVE, UserState.DELETED, UserState.UNSPECIFIED])(
+  test.each([UserState.INITIAL, UserState.LOCKED, UserState.INACTIVE, UserState.DELETED, UserState.UNSPECIFIED])(
     "refuses state %s",
     (state) => {
       expect(decideRegistrationResume({ ...base, user: human({ state }) })).toMatchObject({
@@ -99,6 +95,13 @@ describe("decideRegistrationResume", () => {
     expect(decideRegistrationResume({ ...base, user: human(), idpLinkCount: 1 })).toMatchObject({
       resume: false,
       reason: "has_idp_link",
+    });
+  });
+
+  test("refuses when the login has any project authorization", () => {
+    expect(decideRegistrationResume({ ...base, user: human(), authorizationCount: 1 })).toMatchObject({
+      resume: false,
+      reason: "has_authorization",
     });
   });
 });

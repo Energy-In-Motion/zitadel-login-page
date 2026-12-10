@@ -42,6 +42,7 @@ vi.mock("@/lib/server/cookie", () => ({
 vi.mock("@/lib/zitadel", () => ({
   addHumanUser: vi.fn(),
   addIDPLink: vi.fn(),
+  countUserAuthorizations: vi.fn(),
   findUserByRegistrationEmail: vi.fn(),
   getDefaultOrg: vi.fn(),
   getLoginSettings: vi.fn(),
@@ -88,6 +89,7 @@ describe("registerUser — resuming an abandoned registration", () => {
     z.findUserByRegistrationEmail.mockResolvedValue({ result: [existingUser()] });
     z.listAuthenticationMethodTypes.mockResolvedValue({ authMethodTypes: [] });
     z.listIDPLinks.mockResolvedValue({ result: [] });
+    z.countUserAuthorizations.mockResolvedValue(0);
     z.setUserPassword.mockResolvedValue({});
     z.updateHuman.mockResolvedValue({});
     z.getUserByID.mockResolvedValue({ user: existingUser() });
@@ -146,6 +148,24 @@ describe("registerUser — resuming an abandoned registration", () => {
     const result = await registerUser(command);
 
     expect(result).toEqual({ error: "errors.userAlreadyExists" });
+  });
+
+  test("a role grant on the login: refuses with the clear message", async () => {
+    z.countUserAuthorizations.mockResolvedValue(2);
+
+    const result = await registerUser({ ...command, password: "Secret-123" });
+
+    expect(result).toEqual({ error: "errors.userAlreadyExists" });
+    expect(z.setUserPassword).not.toHaveBeenCalled();
+  });
+
+  test("a failed lookup fails closed with the generic message", async () => {
+    z.countUserAuthorizations.mockRejectedValue(new Error("ListAuthorizations answered 503"));
+
+    const result = await registerUser({ ...command, password: "Secret-123" });
+
+    expect(result).toEqual({ error: "errors.couldNotCreateUser" });
+    expect(z.setUserPassword).not.toHaveBeenCalled();
   });
 
   test("user not found in the organization: refuses with the clear message", async () => {

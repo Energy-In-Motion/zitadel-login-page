@@ -22,17 +22,22 @@ export type ResumeDecisionInput = {
   authMethodTypes: AuthenticationMethodType[];
   /** Number of IdP links on the user (belt and braces: IdP also shows as a method type). */
   idpLinkCount: number;
+  /** Project authorizations (role grants) on the user. A sign-up has none until Core acts after verification. */
+  authorizationCount: number;
 };
 
 export type ResumeDecision = { resume: true } | { resume: false; reason: string };
 
-const RESUMABLE_STATES = new Set<UserState>([UserState.ACTIVE, UserState.INITIAL]);
+// v2 AddHumanUser leaves a password-less user ACTIVE. INITIAL only comes from console/v1
+// creation with an init code, which the rest of Login V2 refuses as well.
+const RESUMABLE_STATES = new Set<UserState>([UserState.ACTIVE]);
 
 export function decideRegistrationResume({
   user,
   email,
   authMethodTypes,
   idpLinkCount,
+  authorizationCount,
 }: ResumeDecisionInput): ResumeDecision {
   if (!user) {
     return { resume: false, reason: "user_not_found" };
@@ -65,6 +70,11 @@ export function decideRegistrationResume({
 
   if (idpLinkCount > 0) {
     return { resume: false, reason: "has_idp_link" };
+  }
+
+  if (authorizationCount > 0) {
+    // Someone gave this login roles (e.g. created it for a person): not an abandoned sign-up.
+    return { resume: false, reason: "has_authorization" };
   }
 
   return { resume: true };
